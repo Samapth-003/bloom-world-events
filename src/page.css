@@ -1,0 +1,6 @@
+.wire{list-style:none;padding:0;margin:0 0 18px;border-top:1px solid var(--line)}.wire li{padding:10px 2px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.wire a{display:inline-block;padding:3px 0}
+.alertbox{background:var(--warn-soft);border-radius:var(--radius);padding:14px 16px;margin-bottom:18px}.alertbox .wire{margin:0;border:0}.alertbox li:last-child{border:0}.alertbox h2{margin:0 0 4px!important}
+.sector{border:1px solid var(--line);border-radius:8px;background:var(--surface);margin-bottom:8px;padding:0 14px}.sector summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer}
+.pill{font-size:.875rem;color:var(--muted);text-align:right}.pill.hurts{color:var(--down)}.pill.helps{color:var(--up)}
+#view .row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:12px}
+#view>.fields+.out,#view>.fields+.chart{margin-top:14px}#view>.fields{margin-bottom:14px}.sector summary{padding-block:8px}

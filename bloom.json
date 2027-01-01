@@ -1,0 +1,22 @@
+{
+  "api": 2,
+  "id": "24",
+  "name": "Bloom World Events",
+  "title": "War and crude oil",
+  "description": "World events that move crude oil, and what crude has meant for Indian shares, banks and the rupee.",
+  "repository": "bloom-world-events",
+  "version": "1.0.0",
+  "phase": 3,
+  "kind": "analysis",
+  "page": "index.html",
+  "inputs": [
+    {
+      "name": "quotes",
+      "from": "01"
+    },
+    {
+      "name": "news",
+      "from": "02"
+    }
+  ]
+}
