@@ -3,6 +3,8 @@
    TELEGRAM_TOKEN and TELEGRAM_CHAT  optional, sends new alerts to a phone */
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
+import { promisify } from "node:util";
+import { execFile } from "node:child_process";
 import { GDELT } from "../src/feed.js";
 import { readEia, readFed, readGdelt, readEnergy } from "./sources.mjs";
 import { alerts, readHeadline, BRENT, RUPEE } from "../src/index.js";
@@ -15,7 +17,9 @@ const attempt = async (name, work) => { try { return await work(); } catch (e) {
 // New history never replaces a longer one: a cut-off page would otherwise erase years.
 const longer = (fresh, kept = []) => { const f = fresh?.filter((p) => p[0] >= START); return f && f.length >= kept.length - 5 ? f : (fresh && problems.push("A price page was shorter than before"), kept); };
 
-const gdelt = async () => { for (let i = 0; ; i++) { try { return readGdelt(await get(GDELT)); } catch (e) { if (i === 3) throw e; await wait(6000 + i * 5000); } } };
+// GDELT can take longer than the 10 seconds Node allows for a connection, so curl asks when Node could not connect.
+const slow = async (url) => { try { return await get(url); } catch (e) { if (!e.cause) throw e; console.error(`GDELT: ${e.cause.code ?? e.cause.message}, trying curl`); try { return (await promisify(execFile)("curl", ["-sS", "-f", "--connect-timeout", "40", "--max-time", "60", url], { maxBuffer: 2e7 })).stdout; } catch (c) { throw new Error(String(c.stderr || "curl is not available").trim()); } } };
+const gdelt = async () => { for (let i = 0; ; i++) { try { return readGdelt(await slow(GDELT)); } catch (e) { if (i === 3) throw e; await wait(6000 + i * 5000); } } };
 const [brent, rupee, energy, world] = await Promise.all([
   attempt("Brent price", async () => readEia(await get("https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=RBRTE&f=D"))),
   attempt("Dollar rate", async () => readFed(await get("https://www.federalreserve.gov/releases/h10/hist/dat00_in.htm"))),
