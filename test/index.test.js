@@ -4,7 +4,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { run, series, after, fit, alerts, whatIf, headlines, readHeadline, companies, india, weekly, standing } from "../src/index.js";
 import { EXPOSURES, TOPICS } from "../src/rules.js";
 import { readGdelt } from "../src/feed.js";
-import { readEia, readFed, readEnergy } from "../tools/sources.mjs";
+import { deflateRawSync } from "node:zlib";
+import { readEia, readFed, readEnergy, readGraph, unzip } from "../tools/sources.mjs";
 import { parseManifest, isInstrument, parseBatch, defineRecord, f } from "../shared/bloom-core.js";
 
 const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
@@ -46,8 +47,8 @@ test("alerts: levels, moves, and no repeat for the same facts", () => {
 const item = (uid, title, hour = 10) => ({ uid, title, at: `2027-01-01T${hour}:00:00.000Z`, source: { name: "x", url: "https://example.org/" + uid } });
 test("news alerts need several sites and words of trouble", () => {
   const t = "Houthis attack tanker near Yanbu port in Red Sea", two = [item("a", t), item("b", t + " - Daily News", 11)], b = flat(30, 90);
-  assert.equal(headlines(two).length, 1); assert.equal(headlines(two)[0].copies, 2); assert.equal(alerts({ brent: b, news: two }).length, 0); assert.equal(alerts({ brent: b, news: [...two, item("c", t, 12)] }).length, 1);
-  assert.equal(alerts({ brent: b, news: [1, 2, 3].map((i) => item("p" + i, "Houthis agree to ceasefire and peace talks on Red Sea ships")) }).length, 0);
+  assert.equal(headlines(two).length, 1); assert.equal(headlines(two)[0].copies, 2); assert.equal(alerts({ brent: b, news: two, settings: { sources: 3 } }).length, 0); assert.equal(alerts({ brent: b, news: [...two, item("c", t, 12)], settings: { sources: 3 } })[0].id, "news:a");
+  assert.equal(alerts({ brent: b, news: [1, 2, 3].map((i) => item("p" + i, "Houthis agree to ceasefire and peace talks on Red Sea ships")), settings: { sources: 3 } }).length, 0);
 });
 test("headline words", () => {
   assert.deepEqual(readHeadline("Iran's navy seizes tanker in Strait of Hormuz"), { topics: ["hormuz", "supply"], words: "trouble" }); assert.deepEqual(readHeadline("Warner Bros shares rise").topics, []); assert.equal(readHeadline("Iran peace deal reached").words, "easing"); assert.deepEqual(readHeadline("Award for Hollywood star").topics, []);
@@ -62,6 +63,11 @@ test("source readers", () => {
   const g = readGdelt(JSON.stringify({ articles: [{ url: "https://a.example/x%20title=", title: "Oil up 1. 3 % , says &lt;b&gt;report", seendate: "20270101T081500Z", domain: "a.example" }, { url: "javascript:alert(1)", title: "x", seendate: "20270101T081500Z" }, { title: "no address" }, null] }));
   assert.equal(g.length, 1); assert.equal(g[0].title, "Oil up 1.3%, says <b>report"); assert.equal(g[0].source.url, "https://a.example/x"); assert.equal(g[0].at, "2027-01-01T08:15:00.000Z"); assert.deepEqual(readGdelt("{}"), []); assert.throws(() => readGdelt("Please limit requests"));
   assert.equal(readEnergy("<item><title>A &amp; B</title><link>https://www.eia.gov/a</link><pubDate>Wed, 30 Dec 2026  09:00:00 EST</pubDate></item>")[0].at, "2026-12-30T14:00:00.000Z");
+});
+test("GDELT files are unpacked and read", () => {
+  const row = Array(27).fill(""); row[1] = "20270101134500"; row[3] = "a.example"; row[4] = "https://a.example:443/x"; row[26] = "<PAGE_TITLE>Iran &#x2018;ready&#x2019; for war</PAGE_TITLE>"; const body = Buffer.from(row.join("\t") + "\nbroken line\n"), z = deflateRawSync(body), local = Buffer.alloc(31), dir = Buffer.alloc(47), end = Buffer.alloc(22);
+  local.writeUInt16LE(1, 26); dir.writeUInt16LE(8, 10); dir.writeUInt32LE(z.length, 20); end.set([0x50, 0x4b, 5, 6]); end.writeUInt32LE(31 + z.length, 16);
+  const [n, ...rest] = readGraph(unzip(Buffer.concat([local, z, dir, end]))); assert.equal(rest.length, 0); assert.equal(n.title, "Iran ‘ready’ for war"); assert.equal(n.source.url, "https://a.example/x"); assert.equal(n.at, "2027-01-01T13:45:00.000Z"); assert.throws(() => unzip(Buffer.from("<html>")), /incomplete/);
 });
 test("bundled data is complete and sound", () => {
   const m = read("../src/data/market.json"), ev = read("../src/timeline.json"), out = run({ ...m, events: ev, news: read("../src/data/news.json") });

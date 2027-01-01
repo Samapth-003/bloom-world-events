@@ -94,18 +94,18 @@ export function readHeadline(title) {
   const t = plain(title), topics = TOPICS.list.filter((x) => x.words.some((w) => has(t, w))).map((x) => x.id), up = TOPICS.trouble.filter((w) => has(t, w)).length, down = TOPICS.easing.filter((w) => has(t, w)).length;
   return { topics, words: up > down ? "trouble" : down > up ? "easing" : "unclear" };
 }
-/** Newest first. The same story from several sites is kept once, with a count. */
+/** Newest first. The same story from several sites is kept once, with a count and the id of its first copy, which stays the same as more sites follow. */
 export function headlines(news) {
   const out = [], seen = [];
   for (const n of rows(news, "News").map((x) => ({ ...x, ...readHeadline(x.title) })).filter((x) => x.topics.length && Number.isFinite(Date.parse(x.at))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))) {
     const w = new Set(plain(n.title).split(" ").filter((x) => x.length > 2)), same = seen.find((s) => { let k = 0; for (const x of w) if (s.w.has(x)) k++; return k / Math.max(1, Math.min(w.size, s.w.size)) >= 0.75 && Math.min(w.size, s.w.size) >= 4; });
-    if (same) { same.n.copies++; continue; } const r = { ...n, copies: 1 }; seen.push({ w, n: r }); out.push(r);
+    if (same) { same.n.copies++; same.n.first = n.uid; continue; } const r = { ...n, copies: 1, first: n.uid }; seen.push({ w, n: r }); out.push(r);
   }
   return out;
 }
 
 /* ---- alerts ---- */
-export const DEFAULT_ALERTS = { above: 100, below: 80, dayPct: 5, weekPct: 10, rupeeWeekPct: 1, topics: ["houthi", "hormuz"], sources: 3 };
+export const DEFAULT_ALERTS = { above: 100, below: 80, dayPct: 5, weekPct: 10, rupeeWeekPct: 1, topics: ["houthi", "hormuz"], sources: 5 };
 /** Alerts true at the latest reading. The id stays the same until the facts change, so a repeat can be recognised. */
 export function alerts({ brent, rupee = [], news = [], price = null, settings = {} }) {
   const s = { ...DEFAULT_ALERTS, ...settings }, out = [], now = standing(brent), typed = price && price.date >= now.date ? price : null, value = typed?.value ?? now.value, day = typed?.date ?? now.date, f = (v) => v.toFixed(2);
@@ -118,7 +118,7 @@ export function alerts({ brent, rupee = [], news = [], price = null, settings = 
   if (s.dayPct && dp !== null && Math.abs(dp) >= s.dayPct) add(`day:${day}`, dp > 0 ? "Brent jumped" : "Brent fell sharply", `${dp > 0 ? "+" : "−"}${Math.abs(dp).toFixed(1)}% since the reading before`, day);
   if (s.weekPct && wk !== null && Math.abs(wk) >= s.weekPct) add(`week:${day}`, wk > 0 ? "Brent is up over five readings" : "Brent is down over five readings", `${wk > 0 ? "+" : "−"}${Math.abs(wk).toFixed(1)}%`, day);
   if (rupee.length > 5) { const r = standing(rupee); if (s.rupeeWeekPct && Math.abs(r.weekPct) >= s.rupeeWeekPct) add(`rupee:${r.date}`, r.weekPct > 0 ? "The rupee weakened" : "The rupee strengthened", `₹${f(r.value)} for a dollar, ${Math.abs(r.weekPct).toFixed(1)}% over five readings`, r.date); }
-  for (const n of headlines(news)) if (n.topics.some((t) => s.topics.includes(t)) && n.words === "trouble" && n.copies >= s.sources) add(`news:${n.uid}`, n.title, `${n.copies} sites carry this story`, n.at, n.source?.url ?? null);
+  for (const n of headlines(news)) if (n.topics.some((t) => s.topics.includes(t)) && n.words === "trouble" && n.copies >= s.sources) add(`news:${n.first}`, n.title, `${n.copies} sites carry this story`, n.at, n.source?.url ?? null);
   return out;
 }
 

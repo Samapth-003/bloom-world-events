@@ -2,11 +2,7 @@
    node tools/collect.mjs            used by .github/workflows/collect.yml
    TELEGRAM_TOKEN and TELEGRAM_CHAT  optional, sends new alerts to a phone */
 import { readFileSync, writeFileSync } from "node:fs";
-import { setTimeout as wait } from "node:timers/promises";
-import { promisify } from "node:util";
-import { execFile } from "node:child_process";
-import { GDELT } from "../src/feed.js";
-import { readEia, readFed, readGdelt, readEnergy } from "./sources.mjs";
+import { readEia, readFed, readEnergy, readGraph, unzip } from "./sources.mjs";
 import { alerts, readHeadline, BRENT, RUPEE } from "../src/index.js";
 
 const file = (n) => new URL(`../src/data/${n}`, import.meta.url), load = (n, fallback) => { try { return JSON.parse(readFileSync(file(n), "utf8")); } catch { return fallback; } };
@@ -17,9 +13,18 @@ const attempt = async (name, work) => { try { return await work(); } catch (e) {
 // New history never replaces a longer one: a cut-off page would otherwise erase years.
 const longer = (fresh, kept = []) => { const f = fresh?.filter((p) => p[0] >= START); return f && f.length >= kept.length - 5 ? f : (fresh && problems.push("A price page was shorter than before"), kept); };
 
-// GDELT can take longer than the 10 seconds Node allows for a connection, so curl asks when Node could not connect.
-const slow = async (url) => { try { return await get(url); } catch (e) { if (!e.cause) throw e; console.error(`GDELT: ${e.cause.code ?? e.cause.message}, trying curl`); try { return (await promisify(execFile)("curl", ["-sS", "-f", "--connect-timeout", "40", "--max-time", "60", url], { maxBuffer: 2e7 })).stdout; } catch (c) { throw new Error(String(c.stderr || "curl is not available").trim()); } } };
-const gdelt = async () => { for (let i = 0; ; i++) { try { return readGdelt(await slow(GDELT)); } catch (e) { if (i === 3) throw e; await wait(6000 + i * 5000); } } };
+// GDELT publishes a file every 15 minutes. These are plain files, so they do not run into the limits of its search service.
+const GRAPH = "https://storage.googleapis.com/data.gdeltproject.org/gdeltv2/", QUARTER = 900000;
+let newest = null;
+const gdelt = async () => {
+  const last = (await get(GRAPH + "lastupdate.txt")).match(/(\d{14})\.gkg\.csv\.zip/)?.[1]; if (!last) throw new Error("the file list has changed");
+  const end = Date.parse(last.replace(/^(....)(..)(..)(..)(..)(..)$/, "$1-$2-$3T$4:$5:$6Z")), from = Math.max(Date.parse(load("status.json", {}).newsAt ?? "") || 0, end - 24 * QUARTER), stamps = []; for (let t = end; t > from; t -= QUARTER) stamps.push(new Date(t).toISOString().replace(/\D/g, "").slice(0, 14));
+  const one = async (stamp) => { const r = await fetch(`${GRAPH}${stamp}.gkg.csv.zip`, { signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error(`answered ${r.status}`); return readGraph(unzip(Buffer.from(await r.arrayBuffer()))).filter((n) => readHeadline(n.title).topics.length); };
+  const out = []; let got = 0;
+  for (let i = 0; i < stamps.length; i += 4) for (const r of await Promise.allSettled(stamps.slice(i, i + 4).map(one))) if (r.status === "fulfilled") { got++; out.push(...r.value); }
+  if (stamps.length && !got) throw new Error("no file could be read");
+  newest = new Date(end).toISOString(); return out;
+};
 const [brent, rupee, energy, world] = await Promise.all([
   attempt("Brent price", async () => readEia(await get("https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=RBRTE&f=D"))),
   attempt("Dollar rate", async () => readFed(await get("https://www.federalreserve.gov/releases/h10/hist/dat00_in.htm"))),
@@ -30,8 +35,9 @@ const market = { brent: longer(brent, old.brent), rupee: longer(rupee, old.rupee
 if (market.brent.length < 1000) { console.error("No Brent history yet, so nothing was written"); process.exit(1); }
 save("market.json", market);
 
-const since = new Date(now - KEEP_DAYS * 86400000).toISOString(), byId = new Map([...load("news.json", []), ...(energy ?? []), ...(world ?? [])].map((n) => [n.uid, n]));
-const recent = [...byId.values()].filter((n) => n.at >= since && n.at <= new Date(+now + 3600000).toISOString()), topical = new Set(recent.filter((n) => readHeadline(n.title).topics.length).map((n) => n.uid)), news = recent.filter((n) => topical.has(n.uid)).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.uid < b.uid ? 1 : -1)).slice(0, 600);
+const since = new Date(now - KEEP_DAYS * 86400000).toISOString(), limit = new Date(+now + 3600000).toISOString(), byId = new Map([...load("news.json", []), ...(energy ?? []), ...(world ?? [])].map((n) => [n.uid, n]));
+// The first eight copies of a story are kept, enough to see that several sites carry it.
+const copies = new Map(), news = [...byId.values()].filter((n) => n.at >= since && n.at <= limit && readHeadline(n.title).topics.length).sort((a, b) => (a.at > b.at ? 1 : a.at < b.at ? -1 : a.uid > b.uid ? 1 : -1)).filter((n) => { const k = n.title.toLowerCase().replace(/[^a-z0-9 ]/g, "").slice(0, 60), c = (copies.get(k) ?? 0) + 1; copies.set(k, c); return c <= 8; }).reverse().slice(0, 800);
 const fired = alerts({ ...market, news });
 save("news.json", news);
 // The same prices as Bloom price records, so the alerts and commodity functions can read them. Brent is in US dollars.
@@ -44,5 +50,5 @@ if (process.env.TELEGRAM_TOKEN && process.env.TELEGRAM_CHAT && !first) for (cons
   const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT, text: `${a.title}\n${a.detail}\n${a.date.slice(0, 10)}${a.url ? "\n" + a.url : ""}` }), signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error(`answered ${r.status}`); told.push(a.id);
 }); else told = fresh.map((a) => a.id);
-save("status.json", { checkedAt: nowIso, newsAt: world ? nowIso : state.newsAt ?? null, problems, sent: [...known, ...told].slice(-500) });
+save("status.json", { checkedAt: nowIso, newsAt: newest ?? state.newsAt ?? null, problems, sent: [...known, ...told].slice(-500) });
 console.log(`Brent to ${market.brent.at(-1)?.[0]}, dollar to ${market.rupee.at(-1)?.[0]}, ${news.length} headlines, ${fired.length} alerts, problems: ${problems.join(", ") || "none"}`);

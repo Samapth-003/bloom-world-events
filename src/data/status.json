@@ -1,8 +1,10 @@
 {
- "checkedAt": "2027-01-01T13:32:57.400Z",
- "newsAt": "2027-01-01T13:18:36.406Z",
- "problems": [
-  "GDELT headlines"
- ],
- "sent": []
+ "checkedAt": "2027-01-01T13:36:13.288Z",
+ "newsAt": "2027-01-01T13:45:00.000Z",
+ "problems": [],
+ "sent": [
+  "news:gdelt-1d4ouiaojeh",
+  "news:gdelt-266hlt4290x",
+  "news:gdelt-1ix41wadhp1"
+ ]
 }

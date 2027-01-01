@@ -33,7 +33,7 @@ export const TOPICS = {
     { id: "sanctions", name: "Sanctions", words: ["sanction*", "embargo*"] },
   ],
   trouble: ["attack*", "strike*", "struck", "missile*", "drone*", "blockade*", "explosion*", "blast*", "seize*", "war", "hit", "threat*", "escalat*", "shut*", "halt*", "kill*", "mine", "mines", "fire", "closure", "surge*", "jump*", "evacuat*", "warn*"],
-  easing: ["ceasefire*", "truce", "peace", "deal", "agreement", "agree*", "talks", "reopen*", "resume*", "lift*", "ease*", "easing", "fall*", "fell", "drop*", "exempt*", "restor*", "calm*"],
+  easing: ["nothing imminent", "not imminent", "no imminent", "no attacks", "denies", "denied", "ceasefire*", "truce", "peace", "deal", "agreement", "agree*", "talks", "reopen*", "resume*", "lift*", "ease*", "easing", "fall*", "fell", "drop*", "exempt*", "restor*", "calm*"],
 };
 
 /* Where each series comes from, and how late it is. */
